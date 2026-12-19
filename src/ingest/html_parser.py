@@ -15,6 +15,17 @@ SPONSOR_TITLE_RE = re.compile(
     r"(\(\s*sponsor(?:ed)?\s*\)|\[\s*sponsor(?:ed)?\s*\]|\bsponsored\b)",
     re.IGNORECASE,
 )
+SPONSOR_URL_RE = re.compile(
+    r"(?:primary-cta|secondary-cta|tldr-[a-z0-9-]+-cta\d*|[?&]utm_medium=sponsor|tldr-sponsor|/sponsor(?:ed)?(?:[/?#]|$))",
+    re.IGNORECASE,
+)
+# Short promotional CTA button links commonly embedded inside TLDR top sponsor cards
+CTA_LINK_TEXT_RE = re.compile(
+    r"^(?:try\s+.+\s+free|get\s+started|start\s+(?:your\s+)?free|book\s+a\s+demo|watch\s+(?:the\s+)?demo|"
+    r"read\s+the\s+launch\s+post|claim\s+(?:your|the)\b|download\s+(?:now|free|the\s+guide)|"
+    r"sign\s+up\s+free|request\s+(?:a\s+)?(?:demo|access)|learn\s+more|see\s+how\s+it\s+works)\b",
+    re.IGNORECASE,
+)
 # Only match sponsor banner headers at the start of a banner/block, not prose like "Apple, together with Google"
 SPONSOR_BANNER_RE = re.compile(
     r"^\s*(?:together\s+with|presented\s+by|in\s+partnership\s+with)\b",
@@ -169,13 +180,34 @@ def _remove_noise_elements(soup: BeautifulSoup) -> None:
         # Walk up ONLY to the enclosing card (div / td / tr / section) — never a multi-row table
         container = tag.find_parent(["div", "section", "td", "tr"]) or tag
         if not _is_decomposed(container):
+            # In real TLDR emails, "Together with X" is often in one <tr> while the sponsor
+            # headline & CTA buttons live in the immediately following sibling <tr>.
+            next_tr = None
+            banner_tr = container if container.name == "tr" else container.find_parent("tr")
+            if banner_tr is not None and not _is_decomposed(banner_tr):
+                cand = banner_tr.find_next_sibling("tr")
+                if cand is not None and not _is_decomposed(cand):
+                    cand_links = cand.find_all("a")
+                    if 1 <= len(cand_links) <= 4:
+                        if any(
+                            SPONSOR_URL_RE.search(str(a.get("href") or ""))
+                            or SPONSOR_URL_RE.search(clean_tldr_url(str(a.get("href") or "")))
+                            or SPONSOR_TITLE_RE.search(a.get_text(" ", strip=True))
+                            or CTA_LINK_TEXT_RE.match(_normalize_whitespace(a.get_text(" ", strip=True)))
+                            for a in cand_links
+                        ):
+                            next_tr = cand
+
             container_text = _normalize_whitespace(container.get_text(" ", strip=True))
             nested_rows = container.find_all("tr")
             article_links = container.find_all("a")
-            if len(container_text) < 1200 and len(article_links) <= 2 and len(nested_rows) <= 1:
+            if len(container_text) < 1200 and len(article_links) <= 4 and len(nested_rows) <= 1:
                 container.decompose()
             else:
                 tag.decompose()
+
+            if next_tr is not None and not _is_decomposed(next_tr):
+                next_tr.decompose()
 
     # Remove footer blocks containing explicit unsubscribe / referral / advertise prompts
     for container in list(soup.find_all(["table", "div", "footer", "p"])):
@@ -268,6 +300,7 @@ def parse_tldr_html(
     current_category = "Headlines"
     items: list[NewsletterItem] = []
     seen_urls: set[str] = set()
+    seen_summaries: set[str] = set()
 
     for element in soup.find_all(["h1", "h2", "h3", "h6", "strong", "a"]):
         if _is_decomposed(element):
@@ -287,13 +320,17 @@ def parse_tldr_html(
         if len(raw_title) < 10:
             continue
 
-        # Drop sponsored items strictly
-        if SPONSOR_TITLE_RE.search(raw_title):
-            logger.debug("Dropped sponsored item: %s", raw_title)
+        # Drop sponsored items & CTA button links strictly
+        if SPONSOR_TITLE_RE.search(raw_title) or CTA_LINK_TEXT_RE.match(raw_title):
+            logger.debug("Dropped sponsored/CTA item: %s", raw_title)
             continue
 
         clean_url = clean_tldr_url(href)
         if not clean_url or _is_footer_or_nav_link(raw_title, clean_url):
+            continue
+
+        if SPONSOR_URL_RE.search(clean_url) or SPONSOR_URL_RE.search(href):
+            logger.debug("Dropped sponsor CTA URL: %s", clean_url)
             continue
 
         if clean_url in seen_urls:
@@ -315,6 +352,12 @@ def parse_tldr_html(
             logger.debug("Dropped sponsored summary item: %s", raw_title)
             continue
 
+        # Deduplicate multiple links inside the same paragraph/block sharing identical summary text
+        summary_sig = summary[:140].lower()
+        if summary_sig in seen_summaries:
+            logger.debug("Dropped duplicate-summary link: %s", raw_title)
+            continue
+
         read_time = None
         rt_match = READ_TIME_RE.search(raw_title)
         if rt_match:
@@ -324,6 +367,7 @@ def parse_tldr_html(
             title = raw_title
 
         seen_urls.add(clean_url)
+        seen_summaries.add(summary_sig)
         items.append(
             NewsletterItem(
                 edition=edition,

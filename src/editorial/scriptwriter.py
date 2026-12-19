@@ -108,49 +108,68 @@ def generate_episode_script(
 
     client = genai.Client(api_key=api_key)
     prompt = build_script_prompt(curated_items, interests, lang, episode_date)
+    candidate_models = list(dict.fromkeys([model, "gemini-3.5-flash-lite", "gemini-2.5-flash"]))
 
     logger.info(
-        "Generating %s two-host podcast script for %s (%d stories) with %s...",
+        "Generating %s two-host podcast script for %s (%d stories, models: %s)...",
         lang,
         episode_date,
         len(curated_items),
-        model,
+        ", ".join(candidate_models),
     )
+
+    def _is_capacity_error(exc: Exception) -> bool:
+        msg = str(exc).lower()
+        return any(tok in msg for tok in ("503", "unavailable", "429", "resource_exhausted", "overloaded"))
 
     parsed: _LLMScriptResponse | None = None
     last_err: Exception | None = None
-    for attempt in range(max_retries + 1):
-        try:
-            response = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=_LLMScriptResponse,
-                    temperature=0.85,
-                ),
-            )
-            raw_text = getattr(response, "text", None)
-            if not raw_text or not raw_text.strip():
-                raise ValueError("Gemini returned an empty script response.")
-            parsed = _LLMScriptResponse.model_validate_json(raw_text)
-            break
-        except Exception as exc:
-            last_err = exc
-            if attempt < max_retries:
-                backoff = 2.0 * (attempt + 1)
-                logger.warning(
-                    "Script generation attempt %d/%d failed (%s). Retrying in %.1fs...",
-                    attempt + 1,
-                    max_retries + 1,
-                    exc,
-                    backoff,
+    for current_model in candidate_models:
+        model_attempts = max(1, max_retries + 1)
+        for attempt in range(model_attempts):
+            try:
+                response = client.models.generate_content(
+                    model=current_model,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=_LLMScriptResponse,
+                        temperature=0.85,
+                        max_output_tokens=16384,
+                    ),
                 )
-                time.sleep(backoff)
+                raw_text = getattr(response, "text", None)
+                if not raw_text or not raw_text.strip():
+                    raise ValueError("Gemini returned an empty script response.")
+                parsed = _LLMScriptResponse.model_validate_json(raw_text)
+                logger.info("Script generation succeeded using model %s.", current_model)
+                break
+            except Exception as exc:
+                last_err = exc
+                if _is_capacity_error(exc) and attempt >= 1:
+                    logger.warning(
+                        "Script model %s hit capacity error (%s); switching to next fallback model...",
+                        current_model,
+                        exc,
+                    )
+                    break
+                if attempt < model_attempts - 1:
+                    backoff = 3.0 * (attempt + 1)
+                    logger.warning(
+                        "Script generation on %s attempt %d/%d failed (%s). Retrying in %.1fs...",
+                        current_model,
+                        attempt + 1,
+                        model_attempts,
+                        exc,
+                        backoff,
+                    )
+                    time.sleep(backoff)
+        if parsed is not None:
+            break
 
     if parsed is None:
         raise RuntimeError(
-            f"Script generation failed after {max_retries + 1} attempts: {last_err}"
+            f"Script generation failed across models {candidate_models}: {last_err}"
         ) from last_err
 
     cleaned_turns: list[DialogueTurn] = []

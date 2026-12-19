@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from src.editorial.curator import filter_blocked_items
+from src.config import InterestsConfig
+from src.editorial.curator import _round_robin_fallback, filter_blocked_items
+from src.editorial.prompts import build_script_prompt
 from src.editorial.scriptwriter import (
     _LLMDialogueTurn,
     build_show_notes,
     normalize_llm_turn,
     sanitize_spoken_text,
 )
-from src.models import NewsletterItem
+from src.models import CuratedItem, NewsletterItem
 
 
 def test_sanitize_spoken_text_removes_urls_and_markdown() -> None:
@@ -74,3 +76,51 @@ def test_filter_blocked_items_drops_matching_keywords() -> None:
     kept = filter_blocked_items(items, ["webinar", "coupon"])
     assert len(kept) == 1
     assert kept[0].title == "PostgreSQL 19 Hybrid Search"
+
+
+def test_build_script_prompt_scales_budget_for_deep_dive() -> None:
+    interests = InterestsConfig(target_duration_minutes=(15, 20), article_count=(9, 12))
+    curated = [
+        CuratedItem(
+            item=NewsletterItem(
+                edition="TLDR AI",
+                category="Headlines",
+                title=f"Story {i}",
+                summary="Technical summary",
+                url=f"https://example.com/{i}",
+            ),
+            relevance_score=9,
+            selection_reason="Important",
+            discussion_angle="Tradeoffs",
+        )
+        for i in range(10)
+    ]
+
+    zh_prompt = build_script_prompt(curated, interests, lang="zh", episode_date="2026-12-19")
+    assert "15~20 分钟" in zh_prompt
+    assert "3,900 ~ 5,700 中文字" in zh_prompt
+    assert "60 ~ 90 轮对话" in zh_prompt
+
+    en_prompt = build_script_prompt(curated, interests, lang="en", episode_date="2026-12-19")
+    assert "15–20 minutes" in en_prompt
+    assert "2,250 to 3,300 English words" in en_prompt
+
+
+def test_round_robin_fallback_spreads_across_editions() -> None:
+    items = [
+        NewsletterItem(edition="TLDR AI", category="A", title=f"AI-{i}", summary="s", url=f"https://a/{i}")
+        for i in range(5)
+    ] + [
+        NewsletterItem(edition="TLDR", category="B", title=f"Main-{i}", summary="s", url=f"https://b/{i}")
+        for i in range(5)
+    ] + [
+        NewsletterItem(edition="TLDR DevOps", category="C", title=f"Ops-{i}", summary="s", url=f"https://c/{i}")
+        for i in range(5)
+    ]
+    picked = _round_robin_fallback(items, target_count=9)
+    assert len(picked) == 9
+    editions = {p.edition for p in picked}
+    assert editions == {"TLDR AI", "TLDR", "TLDR DevOps"}
+    assert sum(1 for p in picked if p.edition == "TLDR AI") == 3
+    assert sum(1 for p in picked if p.edition == "TLDR") == 3
+    assert sum(1 for p in picked if p.edition == "TLDR DevOps") == 3

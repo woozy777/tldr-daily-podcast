@@ -124,7 +124,7 @@ class GeminiTTSProvider(TTSProvider):
         interests: InterestsConfig,
         model: str = "gemini-3.8-flash-tts",
         fallback_model: str = "gemini-3.8-flash-lite-tts",
-        inter_chunk_delay_sec: float = 2.5,
+        inter_chunk_delay_sec: float = 4.0,
         max_retries: int = 2,
     ) -> None:
         if not api_key:

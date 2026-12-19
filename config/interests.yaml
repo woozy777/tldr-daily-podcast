@@ -2,9 +2,9 @@
 # TLDR Daily Podcast — Personal Interest & Editorial Configuration
 # ==============================================================================
 
-# Target episode constraints
-target_duration_minutes: [5, 8]
-article_count: [4, 6]
+# Target episode constraints (Deep-dive commute edition: 15-20 min, 9-12 cross-edition stories)
+target_duration_minutes: [15, 20]
+article_count: [9, 12]
 
 # Topic weights (1 = low interest, 10 = must-cover priority)
 topics:

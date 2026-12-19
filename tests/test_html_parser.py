@@ -71,3 +71,61 @@ def test_parse_tldr_html_does_not_false_positive_prose_or_privacy_articles() -> 
     assert items[0].read_time == "Website"
     assert "Passkey Sync" in items[0].title
     assert "MegaCorp" not in items[0].title
+
+
+def test_parse_tldr_html_blocks_wispr_flow_primary_cta_and_duplicate_summary() -> None:
+    """Regression test for real Episode #1 leak: multi-row 'Together with' + primary-cta links."""
+    html = """
+    <html><body>
+      <table>
+        <tr>
+          <td><div><strong>Together with Wispr Flow</strong></div></td>
+        </tr>
+        <tr>
+          <td>
+            <div class="sponsor-body">
+              <a href="https://ref.wisprflow.ai/tldr-dec18-ai-primary-cta2?sp=n1gfaRXomPz8PhZZ9ftEZ-KI">
+                <strong>Try Wispr Flow on Linux free</strong>
+              </a>
+              <div>Wispr Flow brings ultra-fast voice dictation directly into your Linux terminal and coding workflow.</div>
+              <a href="https://ref.wisprflow.ai/tldr-dec18-ai-primary-cta3?sp=n1gfaRXomPz8PhZZ9ftEZ-KI">
+                <strong>Read the launch post</strong>
+              </a>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><p><strong>🚀 Headlines &amp; Launches</strong></p></td>
+        </tr>
+        <tr>
+          <td>
+            <div class="article">
+              <a href="https://mistral.ai/news/mistral-5/"><strong>Mistral 5 Nano and Flash (4 minute read)</strong></a>
+              <div>Mistral and NVIDIA released Mistral 5 Nano and Flash, dramatically cutting inference costs for open-weights deployments.</div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <div class="article-dup">
+              <a href="https://mirror.example.com/mistral-5-summary"><strong>Mistral 5 Benchmark Mirror Copy</strong></a>
+              <div>Mistral and NVIDIA released Mistral 5 Nano and Flash, dramatically cutting inference costs for open-weights deployments.</div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <div class="article-cta-url">
+              <a href="https://example.com/tldr-dec19-secondary-cta1"><strong>Check Out This New Platform Today</strong></a>
+              <div>An unrelated promotional sponsor link with secondary-cta tracking in the URL path that should never leak.</div>
+            </div>
+          </td>
+        </tr>
+      </table>
+    </body></html>
+    """
+    items = parse_tldr_html(html, subject="TLDR AI 2026-12-19")
+    assert len(items) == 1
+    assert "Mistral 5" in items[0].title
+    assert items[0].url == "https://mistral.ai/news/mistral-5/"
+    assert not any("wispr" in it.title.lower() or "cta" in it.url.lower() for it in items)

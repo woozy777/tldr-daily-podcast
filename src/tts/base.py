@@ -32,14 +32,14 @@ def chunk_dialogue_turns(
     """Group dialogue turns into safe multi-speaker chunks aligned on topic boundaries.
 
     Gemini 3.8 Flash TTS supports up to 8,192 input tokens and 16,384 output tokens.
-    Keeping each chunk around ~700 CJK chars (or ~2,200 English chars) yields ~2-3 min
-    of audio per call: well within both input/output token limits while keeping natural
-    multi-speaker banter intact within each topic and minimizing free-tier RPM usage.
+    Keeping each chunk around ~1,150 CJK chars (or ~3,400 English chars) yields ~3.5-4.5 min
+    of audio per call: safely within input/output token limits while keeping multi-speaker
+    banter intact and reducing free-tier RPM usage on 15-20 min deep-dive episodes.
     """
     if not turns:
         return []
 
-    budget = max_chars if max_chars is not None else (700 if lang == "zh" else 2200)
+    budget = max_chars if max_chars is not None else (1150 if lang == "zh" else 3400)
 
     # First group contiguous turns sharing the same topic_index
     topic_groups: list[list[DialogueTurn]] = []

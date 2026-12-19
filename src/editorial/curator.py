@@ -50,6 +50,45 @@ def filter_blocked_items(
     return kept
 
 
+def _is_transient_capacity_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return any(tok in msg for tok in ("503", "unavailable", "429", "resource_exhausted", "overloaded"))
+
+
+def _round_robin_fallback(items: list[NewsletterItem], target_count: int) -> list[NewsletterItem]:
+    """Select items evenly across distinct TLDR editions and categories when all LLMs fail."""
+    buckets: dict[tuple[str, str], list[NewsletterItem]] = {}
+    for item in items:
+        key = (item.edition, item.category)
+        buckets.setdefault(key, []).append(item)
+
+    # First pass: maximize edition diversity by ordering buckets round-robin by edition
+    editions_map: dict[str, list[list[NewsletterItem]]] = {}
+    for (edition, _category), group in buckets.items():
+        editions_map.setdefault(edition, []).append(list(group))
+
+    picked: list[NewsletterItem] = []
+    while len(picked) < target_count:
+        progressed = False
+        for edition in list(editions_map.keys()):
+            cat_groups = editions_map[edition]
+            if not cat_groups:
+                continue
+            # Rotate category queues inside this edition so successive picks hit different sections
+            group = cat_groups.pop(0)
+            if group:
+                picked.append(group.pop(0))
+                progressed = True
+                if group:
+                    cat_groups.append(group)
+                if len(picked) >= target_count:
+                    break
+        if not progressed:
+            break
+
+    return picked
+
+
 def curate_items(
     items: list[NewsletterItem],
     interests: InterestsConfig,
@@ -57,7 +96,7 @@ def curate_items(
     model: str = "gemini-3.8-flash",
     max_retries: int = 2,
 ) -> list[CuratedItem]:
-    """Select the top 4-6 most relevant news items using Gemini Flash structured output."""
+    """Select the top 9-12 most relevant news items using Gemini Flash structured output."""
     filtered = filter_blocked_items(items, interests.block_keywords)
     if not filtered:
         logger.warning("All newsletter items were filtered out by block_keywords.")
@@ -85,45 +124,61 @@ def curate_items(
 
     client = genai.Client(api_key=api_key)
     prompt = build_curation_prompt(filtered, interests)
+    candidate_models = list(dict.fromkeys([model, "gemini-3.5-flash-lite", "gemini-2.5-flash"]))
 
     logger.info(
-        "Curating %d-%d stories from %d candidates using %s...",
+        "Curating %d-%d stories from %d candidates (models: %s)...",
         min_count,
         max_count,
         len(filtered),
-        model,
+        ", ".join(candidate_models),
     )
 
     parsed: _LLMCurationResponse | None = None
     last_err: Exception | None = None
-    for attempt in range(max_retries + 1):
-        try:
-            response = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=_LLMCurationResponse,
-                    temperature=0.3,
-                ),
-            )
-            raw_text = getattr(response, "text", None)
-            if not raw_text or not raw_text.strip():
-                raise ValueError("Gemini returned an empty curation response.")
-            parsed = _LLMCurationResponse.model_validate_json(raw_text)
-            break
-        except Exception as exc:
-            last_err = exc
-            if attempt < max_retries:
-                backoff = 2.0 * (attempt + 1)
-                logger.warning(
-                    "Curation attempt %d/%d failed (%s). Retrying in %.1fs...",
-                    attempt + 1,
-                    max_retries + 1,
-                    exc,
-                    backoff,
+    for current_model in candidate_models:
+        model_attempts = max(1, max_retries + 1)
+        for attempt in range(model_attempts):
+            try:
+                response = client.models.generate_content(
+                    model=current_model,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=_LLMCurationResponse,
+                        temperature=0.3,
+                    ),
                 )
-                time.sleep(backoff)
+                raw_text = getattr(response, "text", None)
+                if not raw_text or not raw_text.strip():
+                    raise ValueError("Gemini returned an empty curation response.")
+                parsed = _LLMCurationResponse.model_validate_json(raw_text)
+                logger.info("Curation succeeded using model %s.", current_model)
+                break
+            except Exception as exc:
+                last_err = exc
+                is_cap = _is_transient_capacity_error(exc)
+                # Switch to the next fallback model faster on 503/429 (max 2 attempts per model)
+                if is_cap and attempt >= 1:
+                    logger.warning(
+                        "Model %s hit capacity error (%s); switching to next fallback model...",
+                        current_model,
+                        exc,
+                    )
+                    break
+                if attempt < model_attempts - 1:
+                    backoff = 3.0 * (attempt + 1)
+                    logger.warning(
+                        "Curation on %s attempt %d/%d failed (%s). Retrying in %.1fs...",
+                        current_model,
+                        attempt + 1,
+                        model_attempts,
+                        exc,
+                        backoff,
+                    )
+                    time.sleep(backoff)
+        if parsed is not None:
+            break
 
     curated: list[CuratedItem] = []
     seen_indices: set[int] = set()
@@ -145,19 +200,21 @@ def curate_items(
                 break
 
     if not curated:
+        fallback_target = min(len(filtered), max(min_count, (min_count + max_count) // 2))
+        fallback_items = _round_robin_fallback(filtered, fallback_target)
         logger.warning(
-            "LLM curation yielded no valid picks (last_err=%s); falling back to top %d items.",
+            "LLM curation yielded no valid picks (last_err=%s); using cross-edition round-robin fallback (%d items).",
             last_err,
-            min_count,
+            len(fallback_items),
         )
         curated = [
             CuratedItem(
                 item=it,
                 relevance_score=7,
-                selection_reason="Fallback top candidate.",
+                selection_reason="Cross-edition round-robin fallback candidate.",
                 discussion_angle="Highlight core technical takeaway and real-world impact.",
             )
-            for it in filtered[:min_count]
+            for it in fallback_items
         ]
 
     logger.info("Curated %d stories for today's episode.", len(curated))
