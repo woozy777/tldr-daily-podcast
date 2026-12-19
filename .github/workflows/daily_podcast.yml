@@ -1,0 +1,143 @@
+name: Daily TLDR Podcast
+
+on:
+  schedule:
+    # UTC 23:00 daily = Beijing Time (CST, UTC+8) 07:00 AM daily
+    - cron: "0 23 * * *"
+  workflow_dispatch:
+    inputs:
+      lang:
+        description: "Podcast language (zh / en)"
+        required: true
+        default: "zh"
+        type: choice
+        options:
+          - zh
+          - en
+      tts_provider:
+        description: "TTS engine routing (auto / gemini / edge)"
+        required: true
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - gemini
+          - edge
+      hours:
+        description: "Email lookback window in hours"
+        required: false
+        default: "24"
+        type: string
+      dry_run:
+        description: "Dry run only (generate script without TTS or publishing)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tldr-daily-podcast
+  cancel-in-progress: false
+
+jobs:
+  generate-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main repository
+        uses: actions/checkout@v4
+
+      - name: Check whether gh-pages branch already exists
+        id: check_pages
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore existing gh-pages artifacts (fails cleanly on network error to prevent history wipe)
+        if: steps.check_pages.outputs.exists == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: public
+
+      - name: Clean nested git metadata inside public/
+        run: rm -rf public/.git
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install system ffmpeg and Python dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: pytest -q tests/
+
+      - name: Generate daily podcast episode
+        id: generate
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_MAILBOX: ${{ vars.GMAIL_MAILBOX || '[Gmail]/All Mail' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL || 'gemini-3.8-flash' }}
+          GEMINI_TTS_MODEL: ${{ vars.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts' }}
+          PODCAST_BASE_URL: ${{ secrets.PODCAST_BASE_URL }}
+          FEED_FILENAME: ${{ secrets.FEED_FILENAME || 'feed.xml' }}
+          PODCAST_TITLE: ${{ vars.PODCAST_TITLE || 'TLDR Daily Podcast' }}
+          PODCAST_AUTHOR: ${{ vars.PODCAST_AUTHOR || 'TLDR Daily Personal' }}
+          AUDIO_BITRATE: ${{ vars.AUDIO_BITRATE || '64k' }}
+          AUDIO_CHANNELS: ${{ vars.AUDIO_CHANNELS || '1' }}
+          LOUDNORM_TARGET_LUFS: ${{ vars.LOUDNORM_TARGET_LUFS || '-16.0' }}
+          RETENTION_DAYS: ${{ vars.RETENTION_DAYS || '21' }}
+          INPUT_LANG: ${{ inputs.lang || 'zh' }}
+          INPUT_TTS_PROVIDER: ${{ inputs.tts_provider || 'auto' }}
+          INPUT_HOURS: ${{ inputs.hours || '24' }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          FEED_FILE="${FEED_FILENAME:-feed.xml}"
+          BEFORE_HASH=""
+          if [ -f "public/$FEED_FILE" ]; then
+            BEFORE_HASH="$(sha256sum "public/$FEED_FILE" | awk '{print $1}')"
+          fi
+
+          ARGS=(--lang "$INPUT_LANG" --tts "$INPUT_TTS_PROVIDER" --hours "$INPUT_HOURS")
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+
+          python -m src.main "${ARGS[@]}"
+
+          AFTER_HASH=""
+          if [ -f "public/$FEED_FILE" ]; then
+            AFTER_HASH="$(sha256sum "public/$FEED_FILE" | awk '{print $1}')"
+          fi
+
+          if [ -n "$AFTER_HASH" ] && [ "$AFTER_HASH" != "$BEFORE_HASH" ] && [ "$INPUT_DRY_RUN" != "true" ]; then
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy public/ to gh-pages branch
+        if: steps.generate.outputs.should_deploy == 'true'
+        uses: peaceiris/actions-gh-pages@4f9cc6602d3f66b9c108549d475ec49e8ef4d45e # v4.0.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./public
+          publish_branch: gh-pages
+          # keep_files: false + force_orphan: true ensures expired (>21 days) MP3s are removed
+          # from BOTH the published tree AND git history so repo size stays bounded forever.
+          keep_files: false
+          force_orphan: true
+          commit_message: "chore(podcast): publish daily episode"

@@ -1,0 +1,72 @@
+# ==============================================================================
+# TLDR Daily Podcast — Personal Interest & Editorial Configuration
+# ==============================================================================
+
+# Target episode constraints
+target_duration_minutes: [5, 8]
+article_count: [4, 6]
+
+# Topic weights (1 = low interest, 10 = must-cover priority)
+topics:
+  AI Agents & LLM Engineering: 10
+  Developer Tools & Programming Languages: 9
+  Open Source & Infrastructure: 8
+  Big Tech Strategy & AI Products: 8
+  Startups & Product Launches: 7
+  Web Development & Frontend: 6
+  Security & Privacy: 6
+  Hardware & Chips: 5
+  Crypto & Web3: 1
+
+# Extra boost keywords (articles matching these get higher priority)
+boost_keywords:
+  - agent
+  - benchmark
+  - open source
+  - open-source
+  - compiler
+  - rust
+  - python
+  - typescript
+  - kubernetes
+  - postgres
+  - gemini
+  - claude
+  - openai
+  - local-first
+  - inference
+
+# Hard block keywords (case-insensitive substring match on title/summary; dropped before LLM)
+block_keywords:
+  - sponsored
+  - webinar
+  - discount code
+  - coupon
+  - giveaway
+  - nft drop
+  - crypto casino
+
+# Host personas and TTS voice mapping
+hosts:
+  zh:
+    host_a:
+      name: "林深"
+      role: "主讲人：资深科技观察者，有深度洞察，擅长用日常类比讲透复杂技术，语气自然沉稳"
+      gemini_voice: "Kore"
+      edge_voice: "zh-CN-XiaoxiaoNeural"
+    host_b:
+      name: "阿澈"
+      role: "搭档：聪明好奇的工程师，负责自然插话、追问'这跟普通开发者/用户有什么关系'、轻松吐槽与收尾总结"
+      gemini_voice: "Puck"
+      edge_voice: "zh-CN-YunxiNeural"
+  en:
+    host_a:
+      name: "Maya"
+      role: "Lead host: sharp tech analyst who connects dots and uses crisp real-world analogies"
+      gemini_voice: "Kore"
+      edge_voice: "en-US-AvaMultilingualNeural"
+    host_b:
+      name: "Leo"
+      role: "Co-host: pragmatic engineer who interrupts naturally, asks 'why does this matter to us?', adds dry humor, and wraps up takeaways"
+      gemini_voice: "Puck"
+      edge_voice: "en-US-AndrewMultilingualNeural"

@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-17",
+  "lang": "zh",
+  "episode_title": "本地 Agent 延迟砍到 50 毫秒，Postgres 也要干掉独立向量库了？",
+  "episode_summary": "今天聊聊本地开源 Agent 推理速度的新突破、PostgreSQL 19 原生混合检索，以及 Rust 写的新一代 TypeScript 类型检查器。",
+  "selected_items": [
+    {
+      "edition": "TLDR AI",
+      "category": "Big Tech & Startups",
+      "title": "Open-Weights Agent Runtime Hits Sub-50ms Tool Calling on Consumer Laptops",
+      "summary": "A new open-source inference runtime slashes local tool-calling latency below 50 milliseconds.",
+      "url": "https://techcrunch.com/2026/12/17/open-weights-agent-runtime",
+      "read_time": "4 minute read"
+    },
+    {
+      "edition": "TLDR AI",
+      "category": "Big Tech & Startups",
+      "title": "PostgreSQL 19 Preview Introduces Native Hybrid Vector + Full-Text Indexing",
+      "summary": "Combines BM25 lexical scoring with disk-backed HNSW vector search inside one planner node.",
+      "url": "https://blog.postgres.example.org/vector-index-v3",
+      "read_time": "5 minute read"
+    }
+  ],
+  "turns": [
+    {
+      "speaker": "host_a",
+      "text": "早啊阿澈，今天科技圈有几个工程向的更新挺让人兴奋的，尤其是本地跑 Coding Agent 这件事，延迟居然压到五十毫秒以内了。",
+      "style": "warm and upbeat",
+      "pause_after_ms": 300,
+      "topic_index": 0
+    },
+    {
+      "speaker": "host_b",
+      "text": "等等，五十毫秒？普通笔记本上就能跑？那几乎就是人眨一下眼的功夫，体感上跟本地函数调用差不多了啊。",
+      "style": "surprised and curious",
+      "pause_after_ms": 350,
+      "topic_index": 1
+    },
+    {
+      "speaker": "host_a",
+      "text": "对，核心技巧其实是把 JSON Schema 的结构约束直接编译进了 KV-cache 采样器里，不用每次来回做校验重试。",
+      "style": "thoughtful and clear",
+      "pause_after_ms": 450,
+      "topic_index": 1
+    },
+    {
+      "speaker": "host_b",
+      "text": "说白了就是把红绿灯改成了直行高架桥。对了，除了本地推理，今天数据库圈好像也有大动作？",
+      "style": "playful and curious",
+      "pause_after_ms": 550,
+      "topic_index": 2
+    },
+    {
+      "speaker": "host_a",
+      "text": "没错，PostgreSQL 19 预览版把 BM25 全文检索和磁盘级 HNSW 向量搜索塞进了同一个查询规划节点里。中小团队做 RAG，以后可能真不用再多维护一套独立向量库了。",
+      "style": "analytical and engaging",
+      "pause_after_ms": 400,
+      "topic_index": 2
+    },
+    {
+      "speaker": "host_b",
+      "text": "哈哈，Postgres 果然是万物终极归宿。好啦，今天聊的几篇原文链接都放在 Show Notes 里了，咱们明天通勤路上接着聊！",
+      "style": "warm, lightly amused",
+      "pause_after_ms": 300,
+      "topic_index": 99
+    }
+  ],
+  "show_notes_markdown": "今天聊聊本地开源 Agent 推理速度的新突破、PostgreSQL 19 原生混合检索，以及 Rust 写的新一代 TypeScript 类型检查器。\n\n### 本期资讯原文链接\n\n- [TLDR AI] [Open-Weights Agent Runtime Hits Sub-50ms Tool Calling on Consumer Laptops](https://techcrunch.com/2026/12/17/open-weights-agent-runtime)\n- [TLDR AI] [PostgreSQL 19 Preview Introduces Native Hybrid Vector + Full-Text Indexing](https://blog.postgres.example.org/vector-index-v3)",
+  "show_notes_html": "<p>今天聊聊本地开源 Agent 推理速度的新突破、PostgreSQL 19 原生混合检索，以及 Rust 写的新一代 TypeScript 类型检查器。</p>\n<h3>本期资讯原文链接</h3>\n<ul>\n<li>[TLDR AI] <a href=\"https://techcrunch.com/2026/12/17/open-weights-agent-runtime\">Open-Weights Agent Runtime Hits Sub-50ms Tool Calling on Consumer Laptops</a></li>\n<li>[TLDR AI] <a href=\"https://blog.postgres.example.org/vector-index-v3\">PostgreSQL 19 Preview Introduces Native Hybrid Vector + Full-Text Indexing</a></li>\n</ul>"
+}
