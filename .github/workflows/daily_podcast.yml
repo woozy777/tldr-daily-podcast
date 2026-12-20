@@ -2,8 +2,9 @@ name: Daily TLDR Podcast
 
 on:
   schedule:
-    # UTC 23:00 daily = Beijing Time (CST, UTC+8) 07:00 AM daily
-    - cron: "0 23 * * *"
+    # UTC 21:17 daily = Beijing Time (CST, UTC+8) 05:17 AM daily
+    # Off-peak minute avoids top-of-hour GitHub Actions queue spikes so episodes are ready before 07:00 CST.
+    - cron: "17 21 * * *"
   workflow_dispatch:
     inputs:
       lang:
