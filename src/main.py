@@ -19,7 +19,7 @@ from src.ingest.gmail_client import fetch_recent_tldr_emails
 from src.ingest.html_parser import parse_tldr_emails, parse_tldr_html
 from src.models import EpisodeRecord, EpisodeScript, NewsletterItem
 from src.publish.cover import ensure_cover_art
-from src.publish.retention import upsert_and_prune_episodes
+from src.publish.retention import episode_exists_for_slot, upsert_and_prune_episodes
 from src.publish.rss_builder import build_rss_feed
 from src.tts.factory import AutoFallbackTTSProvider, create_tts_provider
 
@@ -75,6 +75,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         default=None,
         help="Skip ingest/LLM and synthesize audio + RSS directly from an EpisodeScript JSON file.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Regenerate and overwrite today's episode even if it already exists in episodes.json.",
     )
     return parser.parse_args(argv)
 
@@ -174,6 +179,20 @@ def run_pipeline(argv: list[str] | None = None) -> int:
     )
     if not args.dry_run:
         ensure_ffmpeg_available()
+
+    if not args.dry_run and not args.from_script and not args.force:
+        if episode_exists_for_slot(
+            settings.public_dir,
+            episode_date,
+            lang,
+            manifest_path=settings.manifest_path,
+        ):
+            logger.info(
+                "Episode for %s (%s) already published; skipping redundant scheduled run (pass --force to regenerate).",
+                episode_date,
+                lang,
+            )
+            return 0
 
     # 1. Obtain EpisodeScript (either load from file or run Ingest + Editorial)
     if args.from_script:

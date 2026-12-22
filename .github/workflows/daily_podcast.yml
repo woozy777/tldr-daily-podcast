@@ -2,9 +2,11 @@ name: Daily TLDR Podcast
 
 on:
   schedule:
-    # UTC 21:17 daily = Beijing Time (CST, UTC+8) 05:17 AM daily
-    # Off-peak minute avoids top-of-hour GitHub Actions queue spikes so episodes are ready before 07:00 CST.
-    - cron: "17 21 * * *"
+    # Dual off-peak crons guard against GitHub Actions free-tier delays/dropped ticks:
+    #   1) UTC 19:17 = 03:17 CST (all US weekday TLDR newsletters already arrived)
+    #   2) UTC 21:43 = 05:43 CST (automatic backup; skips in ~1s if 03:17 already published)
+    - cron: "17 19 * * *"
+    - cron: "43 21 * * *"
   workflow_dispatch:
     inputs:
       lang:
@@ -105,6 +107,7 @@ jobs:
           INPUT_TTS_PROVIDER: ${{ inputs.tts_provider || 'auto' }}
           INPUT_HOURS: ${{ inputs.hours || '24' }}
           INPUT_DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           FEED_FILE="${FEED_FILENAME:-feed.xml}"
           BEFORE_HASH=""
@@ -115,6 +118,9 @@ jobs:
           ARGS=(--lang "$INPUT_LANG" --tts "$INPUT_TTS_PROVIDER" --hours "$INPUT_HOURS")
           if [ "$INPUT_DRY_RUN" = "true" ]; then
             ARGS+=(--dry-run)
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            ARGS+=(--force)
           fi
 
           python -m src.main "${ARGS[@]}"

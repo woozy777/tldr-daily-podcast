@@ -37,6 +37,18 @@ def save_episodes(manifest_path: Path, episodes: list[EpisodeRecord]) -> None:
     )
 
 
+def episode_exists_for_slot(
+    public_dir: Path,
+    episode_date: str,
+    lang: str,
+    manifest_path: Path | None = None,
+) -> bool:
+    """Return True if an episode for (episode_date, lang) is already present in episodes.json."""
+    resolved_manifest = manifest_path or (public_dir / MANIFEST_FILENAME)
+    episodes = load_episodes(resolved_manifest)
+    return any(ep.date == episode_date and ep.lang == lang for ep in episodes)
+
+
 def upsert_and_prune_episodes(
     public_dir: Path,
     new_episode: EpisodeRecord,

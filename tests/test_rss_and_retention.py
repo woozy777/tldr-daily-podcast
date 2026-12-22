@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from src.config import AppSettings
 from src.models import EpisodeRecord
-from src.publish.retention import upsert_and_prune_episodes
+from src.publish.retention import episode_exists_for_slot, upsert_and_prune_episodes
 from src.publish.rss_builder import build_rss_feed, format_itunes_duration
 
 
@@ -85,6 +85,17 @@ def test_retention_refuses_corrupt_manifest(tmp_path: Path) -> None:
     ep = _make_record("2026-12-17")
     with pytest.raises(RuntimeError, match="Refusing to overwrite episode history"):
         upsert_and_prune_episodes(tmp_path, ep, retention_days=21, today=date(2026, 12, 17))
+
+
+def test_episode_exists_for_slot(tmp_path: Path) -> None:
+    assert episode_exists_for_slot(tmp_path, "2026-12-22", "zh") is False
+
+    ep = _make_record("2026-12-22", lang="zh")
+    upsert_and_prune_episodes(tmp_path, ep, retention_days=21, today=date(2026, 12, 22))
+
+    assert episode_exists_for_slot(tmp_path, "2026-12-22", "zh") is True
+    assert episode_exists_for_slot(tmp_path, "2026-12-22", "en") is False
+    assert episode_exists_for_slot(tmp_path, "2026-12-23", "zh") is False
 
 
 def test_feed_filename_rejects_path_traversal() -> None:
